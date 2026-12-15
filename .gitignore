@@ -1,0 +1,10 @@
+data/raw/*
+data/processed/*
+!data/**/.gitkeep
+*.zip
+*.parquet
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+kaggle.json

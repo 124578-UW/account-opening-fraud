@@ -1,0 +1,73 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Account-Opening Fraud Detection: Case Study</title>
+<style>
+@page { size: Letter; margin: 0.55in 0.6in; }
+body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color:#1f2328; font-size:10.2pt; line-height:1.38; margin:0; }
+h1 { font-size:18pt; margin:0 0 2px; letter-spacing:-0.2px; }
+.sub { color:#57606a; font-size:10pt; margin-bottom:10px; }
+h2 { font-size:11.5pt; color:#b03a2e; margin:12px 0 4px; text-transform:uppercase; letter-spacing:0.6px; }
+p { margin:0 0 6px; }
+ul { margin:2px 0 6px 0; padding-left:17px; } li { margin-bottom:3px; }
+.kpis { display:flex; gap:10px; margin:6px 0 8px; }
+.kpi { flex:1; border:1px solid #d0d7de; border-radius:6px; padding:7px 9px; }
+.kpi b { display:block; font-size:17pt; color:#b03a2e; line-height:1.1; }
+.kpi span { font-size:8.6pt; color:#57606a; }
+img { width:100%; }
+.fig { width:88%; margin:2px auto 4px; display:block; }
+table { border-collapse:collapse; width:100%; font-size:9.2pt; margin:3px 0 6px; }
+th, td { border-bottom:1px solid #e1e4e8; padding:3px 6px; text-align:left; }
+th { background:#f6f8fa; }
+.page2 { page-break-before: always; }
+.note { color:#57606a; font-size:8.6pt; }
+.foot { margin-top:8px; border-top:1px solid #d0d7de; padding-top:5px; font-size:9pt; }
+a { color:#0969da; text-decoration:none; }
+</style></head><body>
+
+<h1>Account-Opening Fraud Detection</h1>
+<div class="sub">Hari haran Suresh kumar &nbsp;·&nbsp; Python, LightGBM, scikit-learn, SHAP, DuckDB &nbsp;·&nbsp; <a href="https://github.com/124578-UW/account-opening-fraud">github.com/124578-UW/account-opening-fraud</a></div>
+
+<h2>The problem</h2>
+<p>A bank receives one million account applications over eight months; about 1.1% are fraudulent (synthetic or stolen identities). Every flagged application is sent for an extra identity check, so the task is to <b>catch as much fraud as possible within a fixed budget of friction for genuine customers</b>, and to be able to explain and defend every flag. Data: Feedzai's Bank Account Fraud dataset (NeurIPS 2022), synthetic and privacy-preserving.</p>
+
+<h2>Results on held-out months</h2>
+<div class="kpis">
+ <div class="kpi"><b>55.8%</b><span>of fraud caught on test months (1,606 of 2,878)</span></div>
+ <div class="kpi"><b>5.3%</b><span>of genuine applicants sent for a check, cut-off fixed in advance</span></div>
+ <div class="kpi"><b>14x</b><span>better than random: PR-AUC 0.193 vs 0.014 baseline</span></div>
+</div>
+<img class="fig" src="../figures/fraud_caught_by_month.png">
+<p class="note">Trained on months 0 to 4, compared models on month 5, scored months 6 and 7 once at the end. In-sample months score about 74%; the honest number on unseen months is 52 to 57%.</p>
+
+<h2>What I found</h2>
+<ul>
+<li><b>Accuracy is the wrong metric.</b> Approving everyone is 98.9% accurate and catches no fraud. I compared models on fraud caught at a 5% false-positive rate, plus PR-AUC.</li>
+<li><b>Missing information is a signal.</b> No previous address on file: 4.7x the fraud rate. I encoded "unknown" as its own feature instead of imputing it.</li>
+<li><b>Fraudsters choose identities that qualify for big limits.</b> A credit limit above 1,500 requested by a top-income applicant is 15.9% fraud (13x average) on new data. I built this into a combined feature, which improved ranking quality (PR-AUC 0.157 to 0.166).</li>
+<li><b>A simple model nearly matches a complex one.</b> Logistic regression caught 51.7% vs 53.4% for gradient boosting, a credible explainable fallback. L1 removed 17 of 57 features with no loss.</li>
+<li><b>Drifting features were removed.</b> Bank-wide traffic features shifted sharply over time (PSI up to 3.7) and described the bank, not the applicant. Dropping them helped every model.</li>
+</ul>
+
+<div class="page2"></div>
+<h2>Choosing the cut-off</h2>
+<p>The default 0.5 threshold caught only 2.5% of fraud. I compared a friction budget with a cost-minimizing cut-off (assumed $2,000 per missed fraud, $50 per extra check):</p>
+<table><tr><th>Cut-off (month 5)</th><th>Genuine flagged</th><th>Fraud caught</th><th>Total cost</th></tr>
+<tr><td>Default 0.5</td><td>0%</td><td>2.5%</td><td>$2.75M</td></tr>
+<tr><td><b>5% friction budget (chosen)</b></td><td>5.0%</td><td>53.4%</td><td>$1.61M</td></tr>
+<tr><td>Cost-minimizing</td><td>9.5%</td><td>66.5%</td><td>$1.51M</td></tr></table>
+<p>I chose the budget: the cost-minimizing option saves about 6% but doubles friction, and the true cost of friction (churn) is uncertain. At this cut-off about 1 in 8 flags is fraud, so a flag should trigger step-up verification, not a decline.</p>
+
+<h2>Explaining each flag</h2>
+<p>SHAP gives reason codes for every application, for example: <i>requested a $2,000 limit · housing status BA · did not choose "stay logged in"</i>. The model relies most on device type, a valid home phone, housing status, existing cards with the bank and previous-address history.</p>
+
+<h2>Fairness: reported, not hidden</h2>
+<img class="fig" style="width:78%" src="../figures/fairness_by_age.png">
+<p>Genuine applicants aged 50 and over are flagged <b>3.1x as often</b> as younger ones (11.4% vs 3.7%). Removing age cuts the gap to 2.2x for a 0.5-point loss in fraud caught; the rest comes from proxy features. I documented this as an open issue requiring fair-lending review before any use.</p>
+
+<h2>Running it in production</h2>
+<ul>
+<li><b>Monitoring:</b> weekly drift checks on inputs and scores (labels arrive weeks late); monthly recall, precision and the age gap as labels mature.</li>
+<li><b>Adapting to attackers:</b> scheduled retraining with champion/challenger testing, plus rules for new attack patterns between retrains.</li>
+<li><b>Governance:</b> a model card covering intended use, metrics, fairness, limitations and the monitoring plan.</li>
+</ul>
+
+<div class="foot">Code, notebooks and model card: <a href="https://github.com/124578-UW/account-opening-fraud">github.com/124578-UW/account-opening-fraud</a></div>
+</body></html>
